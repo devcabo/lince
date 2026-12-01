@@ -8,7 +8,7 @@ function abrirFoto(i) {
   S.sel = unica();
   $('grade').hidden = true; $('anotador').hidden = false;
   const img = new Image();
-  img.onload = () => { if (S.i === i) { S.img = img; ajustar(); desenhar(); } };
+  img.onload = () => { if (S.i === i) { S.img = img; ajustar(); desenhar(); mostrarZoom(); } };
   img.src = f.url;
   if (S.modo === 'poligono') api('/api/preparar', {lote: S.lote, arquivos: [f.arquivo, S.fotos[i + 1]?.arquivo].filter(Boolean)}).catch(() => {});  // adianta a leitura do SAM
   desenharBarra(); desenhar();
@@ -36,7 +36,7 @@ function pintar() {
       ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
       if (!silhueta && selecionada) { ctx.fillStyle = cor + '33'; ctx.fillRect(x, y, w, h); }
     }
-    const nome = classe(c.classe)?.rotulo || 'escolha a classe';
+    const nome = classe(c.classe)?.rotulo || 'choose a class';
     ctx.font = '12px system-ui';
     ctx.fillStyle = cor; ctx.fillRect(x, y - 17, ctx.measureText(nome).width + 8, 17);
     ctx.fillStyle = '#fff'; ctx.fillText(nome, x + 4, y - 5);
@@ -57,28 +57,57 @@ function pintada(c, cor) {
   g.drawImage(c._img, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = cor; g.fillRect(0, 0, t.width, t.height);
   c._cor = cor; c._pintada = t; return t;
 }
+// Topo, ferramentas e painel da direita (classe, objetos, foto inteira) da foto aberta.
 function desenharBarra() {
-  const b = $('barra'); b.replaceChildren();
-  const separador = () => b.append(el('span', {className: 'sep'}));
-  const botao = (texto, tecla, ligado, acao, extra = '') => { const x = el('button', {className: (ligado ? 'ligado ' : '') + extra}, texto); x.append(el('kbd', {}, tecla)); x.onclick = acao; b.append(x); return x; };
-  botao('← Lote', 'Esc', false, mostrarGrade);
-  botao('Voltar', '←', false, () => vizinha(-1)).disabled = S.i === 0;
-  b.append(el('span', {}, (S.i + 1) + ' / ' + S.fotos.length));
-  botao('Avançar', '→', false, () => vizinha(1)).disabled = S.i === S.fotos.length - 1;
-  separador();
-  const atual = S.r.caixas[S.sel]?.classe;
-  classes().forEach((c, k) => { const x = botao(c.rotulo, String(k + 1), atual === c.nome, () => classificar(c.nome)); if (atual === c.nome) x.style.cssText = 'background:' + c.cor + ';border-color:' + c.cor; });
-  separador();
-  for (const [c, [nome, tecla]] of Object.entries(FOTO)) botao(nome, tecla.toUpperCase(), S.r.foto === c, () => marcarFoto(c));
-  if (S.sel >= 0) { separador(); botao('Tirar quadrado', 'Del', false, apagar); }
-  b.append(el('span', {className: 'esp'}));
-  botao('Próxima', 'E', false, proxima, 'principal');
+  const f = S.fotos[S.i], voltar = botao('lotes', nomeLote(S.lote), mostrarGrade, {titulo: 'Back to the batch (Esc)'});
+  voltar.style.cssText = 'border:0;background:transparent;color:var(--suave);padding:6px 4px';
+  $('topo').replaceChildren(voltar, ic('dir', 13), el('b', {}, f.arquivo), el('span', {className: 'suave'}, (S.i + 1) + ' / ' + S.fotos.length));
+  const anterior = botao('esq', '', () => vizinha(-1), {titulo: 'Previous (←)'}), seguinte = botao('dir', '', () => vizinha(1), {titulo: 'Next (→)'});
+  anterior.disabled = S.i === 0; seguinte.disabled = S.i === S.fotos.length - 1;
+  const proximaBt = botao('', 'Next to label', proxima, {classe: 'principal', titulo: 'Confirms this photo and opens the next unlabeled one (E)'});
+  proximaBt.append(ic('proxima', 15));
+  $('acoes').replaceChildren(anterior, seguinte, proximaBt);
+  $('t_grade').className = '';
+  $('ferramentas').replaceChildren(botao('ajustar', '', () => { ajustar(); desenhar(); }, {titulo: 'Fit the photo (Z)'}),
+    ...(S.sel >= 0 ? [botao('lixo', '', () => apagar(), {titulo: 'Delete the selected object (Del)'})] : []));
+  const p = $('inspetor'), atual = S.r.caixas[S.sel]?.classe;
+  p.replaceChildren(el('h3', {}, 'Class'));
+  classes().forEach((c, k) => {
+    const b = botao('', '', () => classificar(c.nome), {tecla: String(k + 1), classe: 'linha' + (atual === c.nome ? ' ligado' : '')});
+    const cor = el('i', {className: 'cor'}); cor.style.background = c.cor; b.prepend(cor, c.rotulo); p.append(b);
+  });
+  p.append(el('h3', {}, 'Objects · ' + S.r.caixas.length));
+  if (!S.r.caixas.length) p.append(el('div', {className: 'nenhum'}, S.modo === 'bounding_box' ? 'Drag a rectangle on the photo.' : 'Click an object or drag a rectangle around it.'));
+  S.r.caixas.forEach((c, k) => {
+    const b = botao('', '', () => { S.sel = k; desenharBarra(); desenhar(); }, {classe: 'linha' + (k === S.sel ? ' ligado' : '')});
+    const traco = el('i', {className: 'traco'}); traco.style.background = classe(c.classe)?.cor || '#9ca3af';
+    b.append(traco, classe(c.classe)?.rotulo || 'No class yet');
+    if (k === S.sel) b.append(el('small', {}, 'selected'));
+    p.append(b);
+  });
+  p.append(el('h3', {}, 'Whole photo'));
+  const marcas = el('div', {className: 'marcas'});
+  for (const [c, [nome, tecla]] of Object.entries(FOTO)) marcas.append(botao(c === 'sem_objeto' ? 'vazio' : 'ilegivel', nome, () => marcarFoto(c), {tecla: tecla.toUpperCase(), classe: S.r.foto === c ? 'ligado' : ''}));
+  p.append(marcas);
+  const sam = el('div', {className: 'rodape'});
+  sam.append(el('span', {className: 'ponto ' + S.sam}), {pronto: 'Click selection ready', carregando: 'Click selection loading…', indisponivel: 'Click selection unavailable'}[S.sam]);
+  if (S.modo === 'poligono') p.append(sam);
+  mostrarZoom();
+}
+function mostrarZoom() {
+  if (!S.img) return $('zoom').replaceChildren();
+  const menos = botao('menos', '', () => zoom(0.8), {titulo: 'Zoom out (mouse wheel)'}), mais = botao('mais', '', () => zoom(1.25), {titulo: 'Zoom in (mouse wheel)'});
+  $('zoom').replaceChildren(menos, el('span', {}, Math.round(S.v.s / S.v.base * 100) + '%'), mais);
+}
+function zoom(fator, px = tela.width / 2, py = tela.height / 2) {  // em volta de um ponto da tela (o centro, nos botões)
+  const s = Math.min(S.v.base * 12, Math.max(S.v.base * 0.6, S.v.s * fator)), r = s / S.v.s;
+  S.v.x = px - (px - S.v.x) * r; S.v.y = py - (py - S.v.y) * r; S.v.s = s; desenhar(); mostrarZoom();
 }
 
 function mudou() { S.sujo = true; desenharBarra(); desenhar(); salvar(false); }  // toda mudança tenta salvar na hora
 function classificar(nome) {
   if (S.sel < 0) S.sel = unica();
-  if (S.sel < 0) return aviso(S.modo === 'bounding_box' ? 'Arraste um retângulo primeiro, ou clique num quadrado para selecionar.' : 'Selecione um objeto primeiro (clique nele ou arraste um retângulo).');
+  if (S.sel < 0) return aviso(S.modo === 'bounding_box' ? 'Drag a rectangle first, or click a box to select it.' : 'Select an object first (click it or drag a rectangle).');
   S.r.caixas[S.sel].classe = nome; S.r.foto = '';
   if (S.modo === 'bounding_box') S.sel = -1;  // solta o quadrado: o próximo arrasto desenha outro, mesmo por cima deste
   mudou();
@@ -93,15 +122,15 @@ function apagar(k = S.sel) { if (k < 0) return; S.r.caixas.splice(k, 1); S.sel =
 // Grava o rótulo da foto aberta. avisar = dizer o que falta; no salvamento automático a foto incompleta só espera.
 async function salvar(avisar = true) {
   const f = S.fotos[S.i], vazia = !S.r.caixas.length && !S.r.foto, arredondar = v => Math.round(v * 10000) / 10000;
-  if (S.r.caixas.some(c => !c.classe)) { if (avisar) aviso('Falta a classe de um quadrado: selecione o cinza e aperte o número da classe.'); return false; }
-  if (vazia && avisar) { aviso('Marque um objeto, ou S (sem objeto), ou I (ilegível).'); return false; }
+  if (S.r.caixas.some(c => !c.classe)) { if (avisar) aviso('A box has no class: select the gray one and press the class number.'); return false; }
+  if (vazia && avisar) { aviso('Mark an object, or S (no object), or I (unreadable).'); return false; }
   if (vazia && !f.r) return false;
   f.r = vazia ? null : {  // tirou tudo: a foto volta a ficar sem rótulo
     caixas: S.r.caixas.map(c => ({x: arredondar(c.x), y: arredondar(c.y), w: arredondar(c.w), h: arredondar(c.h), classe: c.classe, ...(c.mascara ? {mascara: c.mascara} : {})})),
     foto: S.r.foto, quando: new Date().toISOString()};
-  try { await api('/api/rotulo', {modo: S.modo, lote: S.lote, arquivo: f.arquivo, r: f.r}); } catch (e) { aviso('Não salvou: ' + e.message); return false; }
+  try { await api('/api/rotulo', {modo: S.modo, lote: S.lote, arquivo: f.arquivo, r: f.r}); } catch (e) { aviso('Not saved: ' + e.message); return false; }
   S.sujo = false;
-  if (!avisar && f.r) aviso('Salvo');
+  if (!avisar && f.r) aviso('Saved');
   return true;
 }
 async function proxima() {  // confirma esta foto e abre a próxima que ainda não está rotulada
@@ -112,7 +141,7 @@ async function proxima() {  // confirma esta foto e abre a próxima que ainda n�
   if (!await salvar()) return;
   const n = S.fotos.length;
   for (let k = 1; k <= n; k++) { const j = (S.i + k) % n; if (!rotulada(S.fotos[j])) return abrirFoto(j); }
-  mostrarGrade(); alert('Lote concluído: todas as fotos estão rotuladas.');
+  mostrarGrade(); alert('Batch done: every photo is labeled.');
 }
 async function vizinha(d) {  // setas: foto anterior ou seguinte, sem confirmar nada
   if (S.sujo && !await salvar(false)) return;
@@ -127,10 +156,15 @@ async function trocarModo(m) {
   if (S.lote) await abrirLote(S.lote); else mostrarGrade();  // mesmo lote, com os rótulos do outro modo
 }
 function mostrarModo() {
-  for (const m of ['poligono', 'bounding_box']) $('m_' + m).className = m === S.modo ? 'ligado' : '';
-  const teclas = classes().map((c, k) => (k + 1) + ' = ' + c.rotulo).join(', ');
-  $('dica').textContent = (S.modo === 'bounding_box'
-    ? 'Arraste um retângulo em volta do objeto e aperte a tecla da classe (' + teclas + '). Clique num quadrado para selecionar; selecionado, arrastar move.'
-    : 'Clique no objeto (Shift+clique soma um ponto) ou arraste um retângulo em volta dele; depois a tecla da classe (' + teclas + '). Arrastar um quadrado move.')
-    + ' Salva sozinho. S = sem objeto, I = ilegível, × ou Delete tira, Esc cancela o arrasto. Roda do mouse = zoom, botão direito = arrastar a foto, Z = foto inteira, setas = anterior e seguinte, E = próxima a rotular, T = troca o modo.';
+  for (const m of Object.keys(MODOS)) $('m_' + m).className = m === S.modo ? 'ligado' : '';
+  const teclas = classes().map((c, k) => [String(k + 1), c.rotulo]);
+  const lista = [
+    ...(S.modo === 'bounding_box'
+      ? [['Drag', 'Draw a box around the object'], ['Click', 'Select a box; selected, dragging moves it']]
+      : [['Click', 'Select the object'], ['Shift+click', 'Add a point to the selected object'], ['Drag', 'Rectangle around the object; dragging a box moves it']]),
+    ...teclas, ['S', 'No object'], ['I', 'Unreadable'], ['Del', 'Delete the selected object (or click its ×)'],
+    ['E', 'Next photo to label'], ['← →', 'Previous / next photo'], ['Wheel', 'Zoom'], ['Right drag', 'Move the photo'],
+    ['Z', 'Fit the photo'], ['T', 'Switch mode (Polygon / Bounding box)'], ['Esc', 'Cancel the drag, or back to the batch'], ['?', 'These shortcuts'],
+  ];
+  $('atalhos_lista').replaceChildren(...lista.flatMap(([k, t]) => [el('kbd', {}, k), el('span', {}, t)]));
 }

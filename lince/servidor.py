@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import exportar, sam
-from .armazenamento import CLASSES, MODOS, RAIZ, foto_do_lote, fotos_do_lote, gravar_lote, ler_lote, lotes, rotulada
+from .armazenamento import CLASSES, MODOS, RAIZ, exportados, foto_do_lote, fotos_do_lote, gravar_lote, ler_lote, lotes, rotulada
 
 WEB = (RAIZ / "web").resolve()
 TIPOS_DA_TELA = {".html": "text/html", ".css": "text/css", ".js": "text/javascript"}
@@ -27,7 +27,7 @@ def rotulos_do(modo: str, lote: str) -> dict:
 
 def modo_valido(modo) -> str:
     if modo not in MODOS:
-        raise ValueError("modo inválido")
+        raise ValueError("invalid mode")
     return modo
 
 
@@ -54,7 +54,7 @@ class Atendimento(BaseHTTPRequestHandler):
             if url.path == "/" or url.path.startswith("/web/"):
                 arquivo = (WEB / (unquote(url.path[5:]) if url.path != "/" else "index.html")).resolve()
                 if WEB not in arquivo.parents or arquivo.suffix not in TIPOS_DA_TELA or not arquivo.is_file():
-                    raise ValueError("arquivo inválido")
+                    raise ValueError("invalid file")
                 return self.responder(arquivo.read_bytes(), tipo=TIPOS_DA_TELA[arquivo.suffix])
             if url.path == "/api/config":
                 return self.responder({"classes": CLASSES})
@@ -62,9 +62,10 @@ class Atendimento(BaseHTTPRequestHandler):
                 return self.responder({"sam": sam.estado})
             if url.path == "/api/lotes":
                 modo, lista = modo_valido(pedido.get("modo")), []
+                ja = exportados(modo)
                 for lote in lotes():
                     fotos, do_lote = fotos_do_lote(lote), rotulos_do(modo, lote)
-                    lista.append({"nome": lote, "total": len(fotos), "feitas": sum(rotulada(do_lote.get(f.name), modo) for f in fotos)})
+                    lista.append({"nome": lote, "total": len(fotos), "feitas": sum(rotulada(do_lote.get(f.name), modo) for f in fotos), "exportado": ja.get(lote)})
                 return self.responder(lista)
             if url.path == "/api/lote":
                 modo, lote = modo_valido(pedido.get("modo")), pedido.get("nome", "")
@@ -80,13 +81,13 @@ class Atendimento(BaseHTTPRequestHandler):
                 return self.responder(foto.read_bytes(), tipo=mimetypes.guess_type(foto.name)[0] or "image/jpeg")
         except (ValueError, OSError) as erro:
             return self.responder({"erro": str(erro)}, 400)
-        self.responder({"erro": "não encontrado"}, 404)
+        self.responder({"erro": "not found"}, 404)
 
     def do_POST(self):
         try:
             tamanho = int(self.headers.get("Content-Length", "0"))
             if not 0 < tamanho <= 2_000_000:  # o rótulo leva as silhuetas (PNG pequeno por objeto)
-                raise ValueError("pedido inválido")
+                raise ValueError("invalid request")
             corpo = json.loads(self.rfile.read(tamanho))
             if self.path == "/api/exportar":
                 pasta, fotos = exportar.salvar(modo_valido(corpo.get("modo")), corpo.get("lotes"))
@@ -107,11 +108,11 @@ class Atendimento(BaseHTTPRequestHandler):
                 return self.responder({})
             if self.path == "/api/sam":
                 if sam.estado != "pronto":
-                    return self.responder({"erro": "A seleção por clique não está disponível agora."}, 503)
+                    return self.responder({"erro": "Click selection is not available right now."}, 503)
                 return self.responder({"caixa": sam.selecionar(foto_do_lote(lote, corpo["arquivo"]), corpo.get("pontos") or [], corpo.get("caixa"))})
         except (ValueError, KeyError, TypeError, OSError) as erro:
             return self.responder({"erro": str(erro)}, 400)
-        self.responder({"erro": "não encontrado"}, 404)
+        self.responder({"erro": "not found"}, 404)
 
 
 class _Servidor(ThreadingHTTPServer):

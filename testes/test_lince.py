@@ -89,13 +89,20 @@ class Regras(unittest.TestCase):
         classes = {"bounding_box": [{"nome": "x", "rotulo": "Xis"}, {"nome": "y"}]}
         with mock.patch.dict(exportar.CLASSES, classes), mock.patch.object(exportar, "ler_lote", return_value=rotulos), \
                 mock.patch.object(exportar, "fotos_do_lote", return_value=[Path(n) for n in ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]]):
-            self.assertEqual(exportar.planilha("bounding_box", ["l1"], ["x"]), "lote;foto;Xis;total;rotulada_em\nl1;a.jpg;2;2;ontem\n")
+            self.assertEqual(exportar.planilha("bounding_box", ["l1"], ["x"]), "batch;photo;Xis;total;labeled_at\nl1;a.jpg;2;2;ontem\n")
             self.assertEqual(exportar.planilha("bounding_box", ["l1"], ["y", "sem_objeto"]).splitlines()[1:],
                              ["l1;a.jpg;1;0;1;ontem", "l1;b.jpg;1;0;1;", "l1;c.jpg;0;1;1;"])
             for escolhidas in ([], ["nao_existe"]):
                 with self.assertRaises(ValueError):
                     exportar.planilha("bounding_box", ["l1"], escolhidas)
 
+    def test_lembra_os_lotes_exportados(self):
+        with tempfile.TemporaryDirectory() as pasta, mock.patch.object(armazenamento, "EXPORTADOS", Path(pasta) / "exportados.json"):
+            self.assertEqual(armazenamento.exportados("poligono"), {})
+            armazenamento.marcar_exportados("poligono", ["lote_001", "lote_002"], "2026-11-24")
+            armazenamento.marcar_exportados("poligono", ["lote_002"], "2026-11-25")
+            self.assertEqual(armazenamento.exportados("poligono"), {"lote_001": "2026-11-24", "lote_002": "2026-11-25"})
+            self.assertEqual(armazenamento.exportados("bounding_box"), {})
 
 if __name__ == "__main__":
     unittest.main()

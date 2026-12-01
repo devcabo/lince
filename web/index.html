@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,27 +8,44 @@
 <link rel="stylesheet" href="/web/estilo.css">
 </head>
 <body>
-<header>
-  <b>Lince</b><span id="onde"></span><span class="esp"></span>
-  <span id="modos"><button id="m_poligono" onclick="trocarModo('poligono')">Polígono</button><button id="m_bounding_box" onclick="trocarModo('bounding_box')">Bounding box</button></span><kbd title="Tecla T troca o modo">T</kbd><span id="sam"></span>
-</header>
+<!-- Faixa de ícones: grade do lote, planilha, exportação e atalhos -->
+<nav id="trilho">
+  <svg class="logo" width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2a2b30"/><path d="M6 27 7 13 5 3l7 6q4-1 8 0l7-6-2 10 1 14q-10 4-20 0z" fill="#d4a373"/><ellipse cx="12" cy="17" rx="1.6" ry="2.2" fill="#2a2b30"/><ellipse cx="20" cy="17" rx="1.6" ry="2.2" fill="#2a2b30"/><path d="M14.5 22h3l-1.5 1.8z" fill="#2a2b30"/></svg>
+  <button id="t_grade" title="Batch photos (Esc)"></button>
+  <button id="t_planilha" title="Download spreadsheet"></button>
+  <button id="t_exportar" title="Export for training"></button>
+  <span class="esp"></span>
+  <button id="t_ajuda" title="Shortcuts (?)"></button>
+</nav>
 <main>
-  <aside id="lotes"></aside>
-  <section id="grade"><div id="filtros"></div><div id="miniaturas"></div></section>
+  <header>
+    <span id="topo"></span><span class="esp"></span>
+    <span id="modos"><button id="m_poligono" onclick="trocarModo('poligono')">Polygon</button><button id="m_bounding_box" onclick="trocarModo('bounding_box')">Bounding box</button></span>
+    <span id="acoes"></span>
+  </header>
+  <div id="lista_lotes" hidden></div>
+  <section id="grade"><div id="resumo"></div><div id="filtros"></div><div id="miniaturas"></div></section>
   <section id="anotador" hidden>
-    <div class="barra" id="barra"></div>
-    <div id="palco"><canvas id="tela"></canvas><div id="aviso" hidden></div></div>
-    <div class="dica" id="dica"></div>
+    <div id="ferramentas"></div>
+    <div id="palco"><canvas id="tela"></canvas><div id="aviso" hidden></div><div id="zoom"></div></div>
+    <aside id="inspetor"></aside>
   </section>
 </main>
 <dialog id="escolha">
   <form method="dialog">
     <b id="escolha_titulo"></b>
     <p id="escolha_texto"></p>
-    <label class="todos"><input type="checkbox" id="escolha_todos" checked> Todos</label>
+    <label class="todos"><input type="checkbox" id="escolha_todos" checked> All</label>
     <div id="escolha_lotes"></div>
-    <div id="escolha_bloco_classes" hidden><p>Classes (entra a foto com ao menos uma delas):</p><div id="escolha_classes"></div></div>
-    <menu><button value="">Cancelar</button><button value="salvar" class="principal" id="escolha_ok"></button></menu>
+    <div id="escolha_bloco_classes" hidden><p>Classes (a photo goes in if it has at least one):</p><div id="escolha_classes"></div></div>
+    <menu><button value="">Cancel</button><button value="salvar" class="principal" id="escolha_ok"></button></menu>
+  </form>
+</dialog>
+<dialog id="atalhos">
+  <form method="dialog">
+    <b>Shortcuts</b>
+    <div id="atalhos_lista"></div>
+    <menu><button value="" class="principal">Close</button></menu>
   </form>
 </dialog>
 <script src="/web/js/estado.js"></script>

@@ -20,12 +20,13 @@ import math
 import os
 import shutil
 import sys
+from datetime import date
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from .armazenamento import CLASSES, MODOS, TREINO, fotos_do_lote, ler_lote, lotes as todos_os_lotes, rotulada
+from .armazenamento import CLASSES, MODOS, TREINO, fotos_do_lote, ler_lote, lotes as todos_os_lotes, marcar_exportados, rotulada
 
 PARTES = ("train", "valid", "test")
 
@@ -117,8 +118,8 @@ def linhas_yolo(rotulo: dict, classes: list[str], poligono: bool = False) -> str
 def salvar(modo: str, lotes: list[str] | None = None, treino: Path = TREINO) -> tuple[Path, dict]:
     """Grava uma pasta por lote (sem lista: todos), trocando a que já existia. Devolve a pasta do modo e o total por parte."""
     if modo not in MODOS:
-        raise ValueError(f"Modo desconhecido: {modo}. Use: {' ou '.join(MODOS)}.")
-    classes, contagem = [c["nome"] for c in CLASSES[modo]], dict.fromkeys(PARTES, 0)
+        raise ValueError(f"Unknown mode: {modo}. Use: {' or '.join(MODOS)}.")
+    classes, contagem, feitos = [c["nome"] for c in CLASSES[modo]], dict.fromkeys(PARTES, 0), []
     for lote in todos_os_lotes() if lotes is None else lotes:
         do_lote = ler_lote(modo, lote)
         entram = [(f, do_lote[f.name]) for f in fotos_do_lote(lote)
@@ -126,6 +127,7 @@ def salvar(modo: str, lotes: list[str] | None = None, treino: Path = TREINO) -> 
         if not entram:
             continue
         pasta = treino / modo / lote
+        feitos.append(lote)
         if pasta.exists():
             shutil.rmtree(pasta)
         for parte in PARTES:
@@ -143,7 +145,9 @@ def salvar(modo: str, lotes: list[str] | None = None, treino: Path = TREINO) -> 
             (pasta / "labels" / parte / f"{foto.stem}.txt").write_text(linhas_yolo(rotulo, classes, modo == "poligono"), encoding="utf-8")
             contagem[parte] += 1
     if not sum(contagem.values()):
-        raise ValueError(f"Nenhuma foto rotulada no modo {modo} nos lotes escolhidos.")
+        raise ValueError(f"No labeled photo in mode {modo} in the chosen batches.")
+    if treino == TREINO:  # exportação de verdade (não a dos testes): na próxima, estes lotes vêm desmarcados
+        marcar_exportados(modo, feitos, date.today().isoformat())
     return treino / modo, contagem
 
 
@@ -151,11 +155,11 @@ def planilha(modo: str, lotes: list[str] | None, escolhidas: list[str]) -> str:
     """Planilha (CSV com ";", abre direto no Excel): uma linha por foto com ao menos um objeto das classes escolhidas,
     com quantos objetos de cada uma. As marcas "sem_objeto" e "ilegivel" também podem ser escolhidas (contam 1)."""
     if modo not in MODOS:
-        raise ValueError(f"Modo desconhecido: {modo}.")
-    nomes = {c["nome"]: c.get("rotulo") or c["nome"] for c in CLASSES[modo]} | {"sem_objeto": "Sem objeto", "ilegivel": "Ilegível"}
+        raise ValueError(f"Unknown mode: {modo}.")
+    nomes = {c["nome"]: c.get("rotulo") or c["nome"] for c in CLASSES[modo]} | {"sem_objeto": "No object", "ilegivel": "Unreadable"}
     if not escolhidas or set(escolhidas) - nomes.keys():
-        raise ValueError("Escolha ao menos uma classe do modo em uso.")
-    linhas = [["lote", "foto", *(nomes[c] for c in escolhidas), "total", "rotulada_em"]]
+        raise ValueError("Choose at least one class of the current mode.")
+    linhas = [["batch", "photo", *(nomes[c] for c in escolhidas), "total", "labeled_at"]]
     for lote in todos_os_lotes() if lotes is None else lotes:
         do_lote = ler_lote(modo, lote)
         for foto in fotos_do_lote(lote):
@@ -165,7 +169,7 @@ def planilha(modo: str, lotes: list[str] | None, escolhidas: list[str]) -> str:
             if any(n):
                 linhas.append([lote, foto.name, *n, sum(n), rotulo.get("quando", "")])
     if len(linhas) == 1:
-        raise ValueError("Nenhuma foto com as classes escolhidas nos lotes escolhidos.")
+        raise ValueError("No photo with the chosen classes in the chosen batches.")
     saida = io.StringIO()
     csv.writer(saida, delimiter=";", lineterminator="\n").writerows(linhas)
     return saida.getvalue()
